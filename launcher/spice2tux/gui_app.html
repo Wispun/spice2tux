@@ -465,7 +465,7 @@ dialog::backdrop { background: #10080abc; backdrop-filter: blur(4px) }
               <option value="x11">X11 (recommended)</option>
               <option value="wayland">Wayland (experimental)</option>
             </select>
-            <small>Wayland needs Wine 10.10 or newer. Older Wine versions keep using X11.</small>
+            <small>Wayland needs Wine 10.10 or newer; other cases keep using X11.</small>
           </label>
         </div>
         <div class="checks">
@@ -968,6 +968,7 @@ function updateAdvancedBadge() {
     arg.key === "autoorientation" && !["0", "1", "2", "3"].includes(arg.rotation)
   ));
   $("customized").hidden = controls.audio.value === "auto" && !controls.wine.value && controls.gpu_profile.value === "auto" &&
+    controls.window_mode.value === "x11" &&
     $("own-prefix").hidden && !(controls.pre_launch?.value || "").trim() && !(controls.post_exit?.value || "").trim() &&
     !$("advanced-settings").querySelector("input:checked") && !hasExtraFlags;
 }

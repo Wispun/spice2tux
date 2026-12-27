@@ -1000,31 +1000,37 @@ class WindowModeTests(unittest.TestCase):
         self.prefix = self.root / "pfx"
         self.prefix.mkdir()
 
-    def run_mode(self, mode, user_reg=None, run=None):
+    def run_mode(self, mode, user_reg=None):
         if user_reg is not None:
             (self.prefix / "user.reg").write_text(user_reg)
-        run = run or mock.Mock()
+        run = mock.Mock()
         with mock.patch.object(cli.sp, "run", run):
             cli.set_window_mode("/wine/wine", {}, self.prefix, mode, self.root, io.StringIO())
         return run
 
-    def test_a_matching_first_driver_leaves_the_prefix_alone(self):
-        for reg in ('"Graphics"="x11"', '"Graphics"="x11,wayland"', '"graphics"="x11"'):
-            with self.subTest(reg=reg):
-                run = self.run_mode("x11", reg)
-                run.assert_not_called()
+    @staticmethod
+    def drivers_reg(entry):
+        # user.reg escapes the separators of its section names, just like Wine writes them.
+        return "[Software\\Wine\\Drivers]\n" + entry + "\n"
 
-    def test_the_chosen_driver_goes_first(self):
-        run = self.run_mode("wayland", '"Graphics"="x11,wayland"')
+    def test_a_chain_that_already_starts_with_the_driver_stays_untouched(self):
+        for mode, saved in (("x11", '"Graphics"="x11"'), ("x11", '"graphics"="x11,wayland"'),
+                            ("wayland", '"Graphics"="wayland,x11"')):
+            with self.subTest(mode=mode, saved=saved):
+                self.run_mode(mode, self.drivers_reg(saved)).assert_not_called()
+
+    def test_a_prefix_without_the_string_key_never_sees_a_second_write(self):
+        # prepare_prefix() wrote the saved choice during wineboot, and hand-edited prefixes stay as they are.
+        self.run_mode("x11").assert_not_called()  # No user.reg yet.
+        self.run_mode("x11", self.drivers_reg('"Desktops"=""').replace("Drivers", "Display")).assert_not_called()
+        # A non-string Drivers value never becomes a chain, and never crashes the scan.
+        self.run_mode("wayland", self.drivers_reg('"Graphics"=dword:00000000')).assert_not_called()
+
+    def test_the_chosen_driver_goes_first_and_x11_stays_the_fallback(self):
+        run = self.run_mode("wayland", self.drivers_reg('"Graphics"="x11"'))
         reg_add, wait_for_desktop = run.call_args_list
-        self.assertEqual(reg_add.args[0][-7:], ["reg", "add", r"HKCU\Software\Wine\Drivers", "/v", "Graphics", "/t", "REG_SZ", "/d", "wayland", "/f"][-7:])
+        self.assertEqual(reg_add.args[0][-3:], ["/d", "wayland,x11", "/f"])
         self.assertEqual(wait_for_desktop.args[0][0], "/wine/wineserver")
-        run = self.run_mode("x11", '"Graphics"="wayland"')
-        self.assertEqual(run.call_args_list[0].args[0][-3:], ["/d", "x11", "/f"])
-
-    def test_a_fresh_prefix_gets_the_choice_before_its_first_boot(self):
-        run = self.run_mode("wayland")  # No user.reg yet: wineboot hasn't run for this prefix.
-        self.assertEqual(run.call_args_list[0].args[0][-3:], ["/d", "wayland", "/f"])
 
 
 class LaunchScriptTests(unittest.TestCase):

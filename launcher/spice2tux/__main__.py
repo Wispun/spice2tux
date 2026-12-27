@@ -38,7 +38,7 @@ Launch options:
   --wine-effects          Use Wine's built-in dsdmo.dll instead of spice2tux's dsdmo.dll
   --wine-keysounds        Disable optional SpiceWMA.dll keysound decoder hook for IIDX
   --window-mode MODE      How Wine draws the game's window: `x11` through your desktop's X server
-                          (default), or `wayland` natively on Wayland desktops (needs Wine 10.10+)
+                          (default), or `wayland` natively on a Wayland desktop (Wine 10.10+, X11 fallback)
   --software-recorder     Not needed anymore: IIDX Play Video records unless `-iidxnorec` is on
   --gpu-profile MODE      AMDGPU clock policy during play (`auto`, `standard`, or `peak`)
   --guest                 Enable spice2x's local guest server (`-ea`) instead of the server in prop/.
@@ -553,22 +553,28 @@ def set_controller_mode(wine: str, env: dict[str, str], mode: str, game_dir: Pat
 def set_window_mode(wine: str, env: dict[str, str], prefix: Path, mode: str, game_dir: Path, log) -> None:
     """Choose the driver Wine draws the game's window with: winex11.drv (through XWayland) or winewayland.drv.
 
-    Wine's explorer reads the driver chain from HKCU\\Software\\Wine\\Drivers\\Graphics, and the prefix's
-    current desktop picks it up from the next launch. `x11` is Wine's own preference order on Linux;
-    `wayland` needs Wine 10.10 or newer, and older versions fall back to X11 by themselves.
+    Wine's explorer reads the driver chain from HKCU\\Software\\Wine\\Drivers\\Graphics. Keep the saved
+    chain unless the player actually asked for a driver it doesn't start with: prefixes the player
+    edited by hand and own prefixes stay untouched, and a fresh prefix already got the choice from
+    prepare_prefix(). The written chain always ends in x11, because Wine without winewayland.drv, or
+    a Wayland session that just ended, would otherwise show no window at all (nodrv_CreateWindow).
     """
-    current = ""
+    in_drivers, chain = False, None
     try:
         for line in (prefix / "user.reg").read_text(errors="replace").splitlines():
-            if line.lower().startswith('"graphics"='):
-                current = line.split('="', 1)[1].split('"', 1)[0]
+            if line.startswith("["):
+                in_drivers = line == "[Software\\Wine\\Drivers]"  # Wine escapes the separators in user.reg.
+            elif in_drivers and line.lstrip().lower().startswith('"graphics"='):
+                value = line.rstrip("\t ").split("=", 1)[1].strip()
+                if value.startswith('"'):  # A dword or binary value is not a driver chain.
+                    chain = value[1:].split('"', 1)[0].split(",", 1)[0]
     except OSError:
-        pass  # A prefix without user.reg yet takes the value set during wineboot.
-    if current.split(",", 1)[0] == mode:
+        pass  # No user.reg yet: prepare_prefix() above wrote the saved choice during wineboot.
+    if chain is None or chain == mode:
         return
     print(f"Window mode: {mode}", file=log, flush=True)
     sp.run([wine, "reg", "add", r"HKCU\Software\Wine\Drivers", "/v", "Graphics",
-            "/t", "REG_SZ", "/d", mode, "/f"],
+            "/t", "REG_SZ", "/d", f"{mode},x11", "/f"],
            cwd=game_dir, env=env, stdout=log, stderr=sp.STDOUT, check=True)
     # Explorer writes user.reg again when the last program exits, so a fresh driver change waits for it.
     server = env.get("WINESERVER") or str(Path(wine).with_name("wineserver"))
@@ -799,6 +805,7 @@ def inspect_setup(
         f"spice2x           {game_dir / exe_name}" if gui else f"spice2x exe       {game_dir / exe_name}",
         f"Profile           {info.display_name}",
         f"Wine prefix       {prefix} ({prefix_source})",
+        f"Window mode       {opts.get('window-mode') or 'x11'}",
         f"Linux runtime     {runtime}",
         f"Logs              {state_dir / 'logs'}",
         "",

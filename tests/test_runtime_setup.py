@@ -1220,7 +1220,6 @@ class CliTests(RuntimeTest):
             mock.patch.object(cli, "set_window_mode"),
             mock.patch.object(cli.display, "list_monitors", return_value={}),
             mock.patch("shutil.which", side_effect=lambda exe: exe),
-            mock.patch.object(cli, "set_window_mode"),
             mock.patch("subprocess.Popen") as popen,
         ):
             popen.return_value.wait.return_value = 0
@@ -1256,7 +1255,6 @@ class CliTests(RuntimeTest):
                 mock.patch.object(cli, "set_window_mode"),
                 mock.patch.object(cli.display, "list_monitors", return_value={}),
                 mock.patch("shutil.which", side_effect=lambda exe: exe),
-            mock.patch.object(cli, "set_window_mode"),
                 mock.patch("subprocess.Popen") as popen,
             ):
                 popen.return_value.wait.return_value = 0

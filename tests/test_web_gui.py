@@ -808,7 +808,7 @@ class ServerTests(IsolatedLibrary):
             const $ = id => nodes[id] ??= {value: "", checked: false, hidden: false, querySelector: () => null, closest: () => ({})};
             $("own-prefix").hidden = true;
             $("settings").elements = {
-                audio: {value: "auto"}, wine: {value: ""}, gpu_profile: {value: "auto"},
+                audio: {value: "auto"}, wine: {value: ""}, gpu_profile: {value: "auto"}, window_mode: {value: "x11"},
                 pre_launch: $("pre-launch"), post_exit: $("post-exit"),
             };
         """ + code + """
